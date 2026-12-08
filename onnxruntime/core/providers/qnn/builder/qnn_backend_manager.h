@@ -146,6 +146,12 @@ struct QnnBackendManagerConfig {
   uint64_t reused_io_limit_mb = 0;
   bool configure_host_mode = false;
   bool htp_context_init_acceleration = false;
+  // Peak memory limit hint (MB) for contexts created from a binary. When > 0 the EP passes
+  // QNN_CONTEXT_CONFIG_MEMORY_LIMIT_HINT together with QNN_CONTEXT_CONFIG_PERSISTENT_BINARY (QNN rejects the
+  // hint without it) and keeps the context binary buffer alive until the backend manager is released.
+  // Lets a multi-graph (weight-shared) context load when the sum of its graphs does not fit one HTP PD.
+  // 0 = off (SDK default).
+  uint64_t context_memory_limit_hint_mb = 0;
 };
 
 class QnnBackendManager : public std::enable_shared_from_this<QnnBackendManager> {
@@ -173,6 +179,7 @@ class QnnBackendManager : public std::enable_shared_from_this<QnnBackendManager>
       : backend_path_(config.backend_path),
         reused_io_limit_mb_(config.reused_io_limit_mb),
         htp_context_init_acceleration_(config.htp_context_init_acceleration),
+        context_memory_limit_hint_mb_(config.context_memory_limit_hint_mb),
         context_priority_(config.context_priority),
         qnn_serializer_config_(config.qnn_serializer_config),
         device_id_(config.device_id),
@@ -742,6 +749,10 @@ class QnnBackendManager : public std::enable_shared_from_this<QnnBackendManager>
   uint8_t htp_share_resource_optimization_ = 0;
   uint64_t reused_io_limit_mb_ = 0;
   bool htp_context_init_acceleration_ = false;
+  uint64_t context_memory_limit_hint_mb_ = 0;
+  // Context binary buffers read into host memory (not file-mapped) that must outlive their contexts because
+  // QNN_CONTEXT_CONFIG_PERSISTENT_BINARY is set. File-mapped binaries already stay mapped in file_mapper_.
+  std::vector<std::vector<char>> persistent_context_buffers_;
 
   uint32_t backend_id_ = QNN_BACKEND_ID_CPU;
   Qnn_Version_t core_api_version_ = QNN_VERSION_INIT;

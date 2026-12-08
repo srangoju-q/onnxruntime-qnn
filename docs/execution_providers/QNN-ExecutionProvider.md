@@ -156,6 +156,10 @@ For equivalent behavior, replace `enable_vtcm_backup_buffer_sharing='1'` with `h
 |---|---|
 |Size in MB (string)|Tells QNN HTP the maximum I/O your app actually keeps registered at any one time, instead of assuming every graph's I/O is live at once. Used for memory estimation and DSP PD placement when loading a context binary; a tighter value can avoid PD placement failures (QNN error 1002). See [Reused IO Limit](#reused-io-limit) below for how to choose a value (it differs between the per-context and group paths). Defaults to "0" (QNN estimates using the total I/O size of all graphs in the context). Requires QAIRT 2.45 or later (QNN API >= 2.34).|
 
+|`"htp_context_memory_limit_hint_mb"`|Description|
+|---|---|
+|Size in MB (string)|Peak memory limit hint for contexts loaded from a context binary. When set, QNN EP passes `QNN_CONTEXT_CONFIG_MEMORY_LIMIT_HINT` with this value together with `QNN_CONTEXT_CONFIG_PERSISTENT_BINARY` (QNN rejects the hint without it), and keeps the context binary in memory until the context is released. With a small value (e.g. `"1"`) the HTP reserves memory for the largest graph of a multi-graph (weight-shared) context instead of all of its graphs, and loads a graph's data when that graph is first executed, so a context whose graphs together do not fit one DSP PD (QNN error 1002, "Failed to find available PD") can still load. The first execution of each other graph after loading is slower. Same as `qnn-net-run`'s `context_configs: {"is_persistent_binary": true, "memory_limit_hint": N}`. Defaults to "0" (off).|
+
 |`"htp_context_init_acceleration"`|Description|
 |---|---|
 |'0'|Initialization acceleration is disabled by default.|

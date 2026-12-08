@@ -1453,6 +1453,16 @@ QnnEp::QnnEp(const QnnEpFactory& factory,
   ORT_CXX_LOG(logger_, ORT_LOGGING_LEVEL_VERBOSE,
               (std::string(kHtpReusedIoLimitMb) + ": " + std::to_string(reused_io_limit_mb)).c_str());
 
+  // Peak memory limit hint (MB) for contexts loaded from a context binary; also sets the persistent-binary flag.
+  // E.g. 1 = "as little as possible": QNN then reserves only the largest graph of a multi-graph
+  // (weight-shared) context instead of all of them. 0 = off.
+  static constexpr const char* kHtpContextMemoryLimitHintMb = "htp_context_memory_limit_hint_mb";
+  uint64_t context_memory_limit_hint_mb = 0;
+  ParseIntegerOption(ort_api, session_options_, FormatEPConfigKey(kHtpContextMemoryLimitHintMb),
+                     uint64_t{0}, context_memory_limit_hint_mb, logger_);
+  ORT_CXX_LOG(logger_, ORT_LOGGING_LEVEL_VERBOSE,
+              (std::string(kHtpContextMemoryLimitHintMb) + ": " + std::to_string(context_memory_limit_hint_mb)).c_str());
+
   bool htp_context_init_acceleration = ParseBoolOption(
       ort_api, session_options_,
       FormatEPConfigKey("htp_context_init_acceleration"),
@@ -1573,7 +1583,8 @@ QnnEp::QnnEp(const QnnEpFactory& factory,
                                      skip_backend_op_validation,
                                      reused_io_limit_mb,
                                      enable_htp_cross_device_prepare,
-                                     htp_context_init_acceleration},
+                                     htp_context_init_acceleration,
+                                     context_memory_limit_hint_mb},
         static_cast<const ApiPtrs&>(*this), logger_);
   }
 
