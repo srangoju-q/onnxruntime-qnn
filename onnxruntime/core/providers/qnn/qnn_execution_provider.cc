@@ -1404,6 +1404,16 @@ QnnEp::QnnEp(QnnEpFactory& factory,
   ORT_CXX_LOG(logger_, ORT_LOGGING_LEVEL_VERBOSE,
               (std::string(kHtpReusedIoLimitMb) + ": " + std::to_string(reused_io_limit_mb)).c_str());
 
+  // Peak memory limit hint (MB) for contexts loaded from a context binary; also sets the persistent-binary flag.
+  // E.g. 1 = "as little as possible": QNN then reserves only the largest graph of a multi-graph
+  // (weight-shared) context instead of all of them. 0 = off.
+  static constexpr const char* kHtpContextMemoryLimitHintMb = "htp_context_memory_limit_hint_mb";
+  uint64_t context_memory_limit_hint_mb = 0;
+  ParseIntegerOption(ort_api, session_options_, FormatEPConfigKey(kHtpContextMemoryLimitHintMb),
+                     uint64_t{0}, context_memory_limit_hint_mb, logger_);
+  ORT_CXX_LOG(logger_, ORT_LOGGING_LEVEL_VERBOSE,
+              (std::string(kHtpContextMemoryLimitHintMb) + ": " + std::to_string(context_memory_limit_hint_mb)).c_str());
+
   // HTP Graph Splitting (Graph Program Executor). Requires QAIRT SDK 2.49+ at runtime.
   // Supported in both JIT and AOT workflows.
   enable_htp_graph_splitting_ = ParseBoolOption(ort_api,
@@ -1508,7 +1518,8 @@ QnnEp::QnnEp(QnnEpFactory& factory,
                                      skip_qnn_version_check,
                                      enable_framework_op_trace_,
                                      skip_backend_op_validation,
-                                     reused_io_limit_mb},
+                                     reused_io_limit_mb,
+                                     context_memory_limit_hint_mb},
         ApiPtrs{ort_api, ep_api, model_editor_api}, logger_);
     // Publish for later sessions. Always publish when htp_share_resource_optimization_==1,
     // even for a terminator session, because ContextCreateAsyncCallback retrieves the backend

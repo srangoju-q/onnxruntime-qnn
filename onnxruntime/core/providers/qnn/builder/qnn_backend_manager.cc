@@ -1298,6 +1298,20 @@ Ort::Status QnnBackendManager::BuildContextBinaryConfigs(
     spill_cfg->customConfig = spill_custom;
   }
 
+  if (context_memory_limit_hint_mb_ > 0) {
+    ORT_CXX_LOG_PTR(logger_ptr_,
+                    ORT_LOGGING_LEVEL_INFO,
+                    ("Applying context memory limit hint: " + std::to_string(context_memory_limit_hint_mb_) +
+                     " MB (with persistent binary)")
+                        .c_str());
+    gsl::not_null<QnnContext_Config_t*> memory_limit_cfg = configs_builder.PushConfig();
+    memory_limit_cfg->option = QNN_CONTEXT_CONFIG_MEMORY_LIMIT_HINT;
+    memory_limit_cfg->memoryLimitHint = context_memory_limit_hint_mb_;
+    gsl::not_null<QnnContext_Config_t*> persistent_cfg = configs_builder.PushConfig();
+    persistent_cfg->option = QNN_CONTEXT_CONFIG_PERSISTENT_BINARY;
+    persistent_cfg->isPersistentBinary = 1;
+  }
+
 #ifdef QNN_HTP_REUSED_IO_LIMIT_AVAILABLE
   if (reused_io_limit_mb_ > 0) {
     ORT_CXX_LOG_PTR(logger_ptr_,
@@ -1380,6 +1394,11 @@ Ort::Status QnnBackendManager::CreateContextHandleFromBinary(
                                                 static_cast<Qnn_ContextBinarySize_t>(buffer_length),
                                                 &context,
                                                 profile_backend_handle_);
+    // QNN_CONTEXT_CONFIG_PERSISTENT_BINARY promises the binary stays valid until contextFree.
+    // Moving the vector keeps its heap buffer (and so bin_buffer) valid.
+    if (rt == QNN_SUCCESS && context_memory_limit_hint_mb_ > 0 && !file_buffer.empty()) {
+      persistent_context_buffers_.push_back(std::move(file_buffer));
+    }
   }
 
   RETURN_IF(QNN_SUCCESS != rt,
@@ -1485,8 +1504,21 @@ Ort::Status QnnBackendManager::CreateContextVtcmBackupBufferSharingEnabled(
   }
 #endif
 
+  QnnContext_Config_t memory_limit_config = QNN_CONTEXT_CONFIG_INIT;
+  QnnContext_Config_t persistent_binary_config = QNN_CONTEXT_CONFIG_INIT;
+  if (context_memory_limit_hint_mb_ > 0) {
+    memory_limit_config.option = QNN_CONTEXT_CONFIG_MEMORY_LIMIT_HINT;
+    memory_limit_config.memoryLimitHint = context_memory_limit_hint_mb_;
+    persistent_binary_config.option = QNN_CONTEXT_CONFIG_PERSISTENT_BINARY;
+    persistent_binary_config.isPersistentBinary = 1;
+  }
+
   std::vector<const QnnContext_Config_t*> configs_vec;
   configs_vec.push_back(&context_priority_config);
+  if (context_memory_limit_hint_mb_ > 0) {
+    configs_vec.push_back(&memory_limit_config);
+    configs_vec.push_back(&persistent_binary_config);
+  }
 #if QNN_API_VERSION_MAJOR == 2 && (QNN_API_VERSION_MINOR >= 26)
   configs_vec.push_back(&context_config_resource_sharing);
   configs_vec.push_back(&resource_sharing_opt_type_config);
@@ -1556,6 +1588,11 @@ Ort::Status QnnBackendManager::CreateContextFromListAsync(const QnnContext_Confi
                                                                 nullptr);
 
   RETURN_IF(QNN_CONTEXT_NO_ERROR != result, ("Failed to create context. Error: " + QnnErrorHandleToString(result) + ", Code:" + std::to_string(result)).c_str());
+  if (context_memory_limit_hint_mb_ > 0) {  // persistent binary: buffers must outlive the contexts
+    for (auto& buffer : buffer_list) {
+      persistent_context_buffers_.push_back(std::move(buffer));
+    }
+  }
   return Ort::Status();
 }
 
