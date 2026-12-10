@@ -141,6 +141,10 @@ struct QnnBackendManagerConfig {
   bool skip_backend_op_validation = false;
   // Caps the reused IO buffer size at context load. 0 = SDK default.
   uint64_t reused_io_limit_mb = 0;
+  // When a context binary holds more graphs than the session uses (e.g. a weight-shared binary with one graph per input
+  // shape), pass QNN_CONTEXT_CONFIG_ENABLE_GRAPHS with only the used graph names (SetUsedGraphNames) so QNN deserializes
+  // and reserves HTP memory for those graphs only. Off by default.
+  bool context_load_used_graphs_only = false;
 };
 
 class QnnBackendManager : public std::enable_shared_from_this<QnnBackendManager> {
@@ -169,6 +173,7 @@ class QnnBackendManager : public std::enable_shared_from_this<QnnBackendManager>
         profiling_file_path_(config.profiling_file_path),
         enable_framework_op_trace_(config.enable_framework_op_trace),
         reused_io_limit_mb_(config.reused_io_limit_mb),
+        context_load_used_graphs_only_(config.context_load_used_graphs_only),
         context_priority_(config.context_priority),
         qnn_serializer_config_(config.qnn_serializer_config),
         device_id_(config.device_id),
@@ -232,6 +237,13 @@ class QnnBackendManager : public std::enable_shared_from_this<QnnBackendManager>
       int64_t max_spill_fill_size,
       Qnn_ContextHandle_t first_group_handle,
       QnnConfigsBuilder<QnnContext_Config_t, QnnHtpContext_CustomConfig_t>& configs_builder);
+
+  // Graph names (EPContext node names) of the session being loaded; used by context_load_used_graphs_only.
+  void SetUsedGraphNames(std::vector<std::string> names) { used_graph_names_ = std::move(names); }
+
+  // Graphs of a context binary to enable at load: the used graphs present in the binary, or empty (= all graphs) when the
+  // option is off, no used names are set, or every graph of the binary is used.
+  std::vector<std::string> SelectUsedGraphs(const QnnSystemContext_GraphInfo_t* graphs_info, uint32_t graph_count) const;
 
   // Shared dispatch helper used by ReloadContextForSSR and LoadCachedQnnContextFromBuffer.
   // Attempts contextCreateFromBinaryWithCallback when use_file_mapping is true; falls back to
@@ -810,6 +822,10 @@ class QnnBackendManager : public std::enable_shared_from_this<QnnBackendManager>
   bool backend_partial_setup_completed_ = false;  // For SetupBackendExceptDeviceAndContext and SetupDeviceAndContext.
   int htp_share_resource_optimization_ = -1;
   uint64_t reused_io_limit_mb_ = 0;
+  bool context_load_used_graphs_only_ = false;
+  std::vector<std::string> used_graph_names_;
+  // Graphs enabled per context binary path, so an SSR reload enables the same graphs as the initial load.
+  std::unordered_map<std::string, std::vector<std::string>> enabled_graphs_by_binary_;
 
   uint32_t backend_id_ = QNN_BACKEND_ID_CPU;
   Qnn_Version_t core_api_version_ = QNN_VERSION_INIT;

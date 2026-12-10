@@ -1404,6 +1404,14 @@ QnnEp::QnnEp(QnnEpFactory& factory,
   ORT_CXX_LOG(logger_, ORT_LOGGING_LEVEL_VERBOSE,
               (std::string(kHtpReusedIoLimitMb) + ": " + std::to_string(reused_io_limit_mb)).c_str());
 
+  // Set up only the graphs the session uses when a context binary holds several (QNN_CONTEXT_CONFIG_ENABLE_GRAPHS).
+  static constexpr const char* kHtpContextLoadUsedGraphsOnly = "htp_context_load_used_graphs_only";
+  context_load_used_graphs_only_ = ParseBoolOption(ort_api, session_options_,
+                                                   FormatEPConfigKey(kHtpContextLoadUsedGraphsOnly),
+                                                   false, logger_);
+  ORT_CXX_LOG(logger_, ORT_LOGGING_LEVEL_VERBOSE,
+              (std::string(kHtpContextLoadUsedGraphsOnly) + ": " + std::to_string(context_load_used_graphs_only_)).c_str());
+
   // HTP Graph Splitting (Graph Program Executor). Requires QAIRT SDK 2.49+ at runtime.
   // Supported in both JIT and AOT workflows.
   enable_htp_graph_splitting_ = ParseBoolOption(ort_api,
@@ -1508,7 +1516,8 @@ QnnEp::QnnEp(QnnEpFactory& factory,
                                      skip_qnn_version_check,
                                      enable_framework_op_trace_,
                                      skip_backend_op_validation,
-                                     reused_io_limit_mb},
+                                     reused_io_limit_mb,
+                                     context_load_used_graphs_only_},
         ApiPtrs{ort_api, ep_api, model_editor_api}, logger_);
     // Publish for later sessions. Always publish when htp_share_resource_optimization_==1,
     // even for a terminator session, because ContextCreateAsyncCallback retrieves the backend
@@ -2771,6 +2780,22 @@ OrtStatus* QnnEp::CompileContextModel(const OrtGraph** graphs,
 
   std::vector<int> main_context_pos_list;
   RETURN_IF_NOT_OK(qnn::GetMainContextNode(graphs, count, ort_api, main_context_pos_list));
+
+  // htp_context_load_used_graphs_only: tell the backend manager which graphs this session uses. Not with shared EP
+  // contexts, where later sessions take the other graphs of the same context.
+  if (context_load_used_graphs_only_) {
+    if (share_ep_contexts_) {
+      ORT_CXX_LOG(logger_, ORT_LOGGING_LEVEL_WARNING,
+                  "htp_context_load_used_graphs_only is ignored with ep.share_ep_contexts=1: every graph is loaded.");
+      qnn_backend_manager_->SetUsedGraphNames({});
+    } else {
+      std::vector<std::string> used_graphs;
+      for (const auto& name_pair : names) {
+        used_graphs.push_back(name_pair.second);
+      }
+      qnn_backend_manager_->SetUsedGraphNames(std::move(used_graphs));
+    }
+  }
   uint32_t total_context_size = SafeInt<uint32_t>(main_context_pos_list.size());
 
   int64_t max_spill_fill_size = 0;
